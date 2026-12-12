@@ -15,11 +15,13 @@
     "make-gamemaster": "tsx scripts/make-gamemaster.ts",
     "docker:build": "docker build -t docker.bedson.tech/prorickey/spoons:$(node -p \"require('./package.json').version\") -t docker.bedson.tech/prorickey/spoons:latest .",
     "docker:push": "docker push docker.bedson.tech/prorickey/spoons:$(node -p \"require('./package.json').version\") && docker push docker.bedson.tech/prorickey/spoons:latest",
-    "docker:release": "npm run docker:build && npm run docker:push"
+    "docker:release": "npm run docker:build && npm run docker:push",
+    "postinstall": "prisma generate",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
-    "@prisma/adapter-pg": "^7.3.0",
-    "@prisma/client": "^7.3.0",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@radix-ui/react-alert-dialog": "^1.1.15",
     "@radix-ui/react-select": "^2.2.6",
     "@radix-ui/react-slot": "^1.2.3",
@@ -30,34 +32,36 @@
     "dotenv": "^16.4.7",
     "fast-csv": "^5.0.2",
     "lucide-react": "^0.540.0",
-    "next": "^16.1.5",
-    "next-auth": "^4.24.11",
+    "next": "^16.5.1",
+    "next-auth": "^4.24.15",
     "next-themes": "^0.4.6",
     "pg": "^8.17.2",
-    "react": "^19.2.4",
+    "react": "^19.3.1",
     "react-datepicker": "^8.0.0",
-    "react-dom": "^19.2.4",
+    "react-dom": "^19.3.1",
     "react-select": "^5.9.0",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.3.1"
   },
   "devDependencies": {
-    "@eslint/eslintrc": "^3",
     "@tailwindcss/postcss": "^4.0.3",
     "@types/node": "^22",
     "@types/pg": "^8.16.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "^16.1.5",
+    "eslint-config-next": "^16.5.1",
     "eslint-config-prettier": "^10.0.1",
     "postcss": "^8",
     "prettier": "^3.6.2",
     "prettier-plugin-tailwindcss": "^0.6.14",
-    "prisma": "^7.3.0",
+    "prisma": "7.10.1",
     "tailwindcss": "^4",
     "tsx": "^4.19.2",
     "tw-animate-css": "^1.3.7",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

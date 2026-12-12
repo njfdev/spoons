@@ -1,3 +1,5 @@
+'use client';
+
 import { signIn, signOut, useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import styles from '@/components/navbar/navbar.module.css';
