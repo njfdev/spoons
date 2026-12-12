@@ -33,8 +33,16 @@ Sign in as the owner using the configured school account and open `/admin`. To a
 - Registration starts closed. Open signups from `/spoonmaster` during pregame.
 - Starting a round saves the valid target ring and roster, closes registration, and starts in standard mode.
 - A gamemaster can enable free-for-all after the round starts. It lasts through the end of that round and applies a 15-minute interval between a player's elimination reports.
-- Review eliminations in either mode. Review remains available after ending a round. If a standard report has dependent eliminations, revert those first.
+- Open **Eliminations** to review disputes in the order they were opened, or select **All Reports** to see approvals and reversals from the current round. Review remains available after ending a round. If a standard report has dependent eliminations, revert those first.
 - Reset archives the previous round and returns to pregame. It preserves the original elimination and review records for the season summary.
+
+## Rehearse on Vercel
+
+1. Keep production in landing-only mode. Choose a stable preview URL for the full-game rehearsal, then connect a fresh Supabase staging project and apply the migrations. Set the preview's database URL and keep the production database separate.
+2. Configure Google OAuth once the preview URL is known. Use the exact callback `https://<preview-host>/api/auth/callback/google`, set `NEXTAUTH_URL` to that preview origin, and use a preview-only secret. Add the owner's NCSSM account and the preview Maps key.
+3. Turn off landing-only mode for the rehearsal deployment. Confirm the owner can open both staff dashboards, a gamemaster can only open the game dashboard, and a non-school account cannot sign in.
+4. With test accounts, open and close signups, start a standard round, and report a test elimination from a mobile browser. Contest it, check that the report appears in **Open Disputes**, and check the outcome in **All Reports**. Switch to free-for-all, check the cooldown, then end and archive the round.
+5. Confirm Umami receives a page view and test events and that the game works if the tracker is blocked. Verify the staging backup and restore process before enabling production gameplay.
 
 ## Local development and checks
 
@@ -47,7 +55,7 @@ Run `npm run lint`, `npm test`, and `npm run build`. For the integration test, u
 - [ ] Discuss student data with organizers. Decide who needs real names, hall and phone information, and raw map pins. Agree on notices, analytics and location retention, and what can be published.
 - [ ] Rehearse with the separate Supabase project. Verify that Google returns the expected NCSSM Workspace domain and that the school account can sign in. Verify unregistered and non-school access, both staff dashboards, the campus map on mobile, end of round, and restoring a database backup.
 - [ ] Configure uptime and error alerts for the production URL. Verify the exact production deploy and Umami page view before opening registration.
-- [ ] After the core game rehearsal, revisit the dispute queue and possible UI redesign.
+- [ ] After the rehearsal, collect feedback on the dispute queue and revisit a possible UI redesign.
 
 ## Season data
 

@@ -17,6 +17,7 @@ import { SessionProvider } from 'next-auth/react';
 import { Input } from '@/components/ui/input';
 import { halls } from '@/app/api/auth/[...nextauth]/halls';
 import { Toaster, toast } from 'sonner';
+import Eliminations from './eliminations';
 import {
   Table,
   TableBody,
@@ -82,27 +83,6 @@ interface PlayerData {
   killed: boolean;
   killedBy: string | null;
   gamemaster: boolean;
-}
-
-export interface KillData {
-  id: number;
-  createdAt: Date;
-  approved: boolean;
-  contest: boolean;
-  killer: {
-    id: number;
-    firstName: string;
-    lastName: string;
-    email: string;
-    phone: string;
-  };
-  victim: {
-    id: number;
-    firstName: string;
-    lastName: string;
-    email: string;
-    phone: string;
-  };
 }
 
 export function Dashboard() {
@@ -199,7 +179,6 @@ export function Dashboard() {
       if (!res.ok) throw new Error(await getDashboardError(res));
       applyGameState(await res.json());
       await fetchTargets();
-      if (change.state === 'PREGAME') await fetchKills();
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'Could not update the game.'
@@ -324,32 +303,12 @@ export function Dashboard() {
     return playerSortDir === 'asc' ? comparison : -comparison;
   });
 
-  const [kills, setKills] = useState<KillData[]>([]);
-
-  const fetchKills = async () => {
-    const res = await fetch('/api/admin/kills');
-    if (res.ok) setKills((await res.json()).kills);
-  };
-
-  const handleRevertKill = async (killId: number) => {
-    const res = await fetch('/api/admin/kills/revert', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: killId }),
-    });
-    if (!res.ok) return toast.error(await getDashboardError(res));
-    await fetchKills();
-  };
-
-  // Approve a kill
-  const handleApproveKill = async (killId: number) => {
-    const res = await fetch('/api/admin/kills/approve', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: killId }),
-    });
-    if (!res.ok) return toast.error(await getDashboardError(res));
-    await fetchKills();
+  const refreshReviewedPlayers = async () => {
+    const [{ players }] = await Promise.all([
+      dashboardData<{ players: PlayerData[] }>('/api/admin/players'),
+      fetchTargets(),
+    ]);
+    setPlayers(players);
   };
 
   useEffect(() => {
@@ -375,10 +334,6 @@ export function Dashboard() {
       });
     return () => controller.abort();
   }, []);
-
-  useEffect(() => {
-    if (gameState !== 'PREGAME') fetchKills();
-  }, [gameState, ffa]);
 
   return (
     <div>
@@ -487,9 +442,7 @@ export function Dashboard() {
             </TabsTrigger>
             <TabsTrigger value='players'>Players</TabsTrigger>
             {gameState !== 'PREGAME' && (
-              <TabsTrigger value='kills' onClick={fetchKills}>
-                Eliminations
-              </TabsTrigger>
+              <TabsTrigger value='kills'>Eliminations</TabsTrigger>
             )}
           </TabsList>
           <TabsContent value='targetRules'>
@@ -758,78 +711,7 @@ export function Dashboard() {
 
           {gameState !== 'PREGAME' && (
             <TabsContent value='kills'>
-              <div className='mb-3 flex items-center justify-between'>
-                <h2 className='text-2xl font-semibold'>Recent Eliminations</h2>
-                <Button variant='secondary' onClick={fetchKills}>
-                  Refresh
-                </Button>
-              </div>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    {[
-                      'Approved',
-                      'Contested',
-                      'Killer Name',
-                      'Killer Email',
-                      'Killer Phone',
-                      'Victim Name',
-                      'Victim Email',
-                      'Victim Phone',
-                      'Actions',
-                    ].map((header, index) => (
-                      <TableHead key={index}>{header}</TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {kills.map((kill) => (
-                    <TableRow key={kill.id}>
-                      <TableCell>{kill.approved ? 'Yes' : 'No'}</TableCell>
-                      <TableCell>{kill.contest ? 'Yes' : 'No'}</TableCell>
-                      <TableCell>
-                        {`${kill.killer.firstName} ${kill.killer.lastName}`}
-                      </TableCell>
-                      <TableCell>{kill.killer.email}</TableCell>
-                      <TableCell>{kill.killer.phone}</TableCell>
-                      <TableCell>
-                        {`${kill.victim.firstName} ${kill.victim.lastName}`}
-                      </TableCell>
-                      <TableCell>{kill.victim.email}</TableCell>
-                      <TableCell>{kill.victim.phone}</TableCell>
-                      <TableCell>
-                        <Button onClick={() => handleApproveKill(kill.id)}>
-                          Approve
-                        </Button>
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>
-                            <Button variant='destructive'>Revert</Button>
-                          </AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>
-                                Are you absolutely sure?
-                              </AlertDialogTitle>
-                              <AlertDialogDescription>
-                                Reverting restores the eliminated player and
-                                updates the game record.
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>Cancel</AlertDialogCancel>
-                              <AlertDialogAction
-                                onClick={() => handleRevertKill(kill.id)}
-                              >
-                                Continue
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <Eliminations onReview={refreshReviewedPlayers} />
             </TabsContent>
           )}
 
