@@ -1,25 +1,19 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/auth';
-import { NextResponse } from 'next/server';
-import prisma from '@/lib/prisma';
+import { gameTransaction, resolveElimination } from '@/lib/game';
+import { gameFailure, readGameBody, readGameId } from '@/lib/game-response';
 
-export async function POST() {
-  const session = await getServerSession(authOptions);
-  if (session) {
-    if (!session.user.killed)
-      return new NextResponse('You have not been eliminated from the game', {
-        status: 450,
-      });
-
-    await prisma.kill.update({
-      where: {
-        victimId: session.user.id,
-      },
-      data: {
-        contest: true,
-      },
-    });
-
-    return new NextResponse('OK', { status: 200 });
+export async function POST(request: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user.id || session.user.gamemaster)
+      return new Response(null, { status: 403 });
+    const id = readGameId((await readGameBody(request)).id);
+    await gameTransaction((db) =>
+      resolveElimination(db, 'contest', { id, victimId: session.user.id })
+    );
+    return Response.json({ success: true });
+  } catch (error) {
+    return gameFailure(error);
   }
 }

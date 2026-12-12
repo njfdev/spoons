@@ -2,6 +2,5 @@ node_modules
 npm-debug.log
 .next
 .git
-.env.local
-.env*.local
+.env*
 *.md

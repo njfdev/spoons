@@ -35,6 +35,24 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
+async function dashboardData<T>(url: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error(await getDashboardError(response));
+  return response.json();
+}
+
+async function getDashboardError(response: Response) {
+  const body = await response.json().catch(() => null);
+  return body?.error ?? 'The request could not be completed.';
+}
+
+interface GameState {
+  status: string;
+  ffa: boolean;
+  showRealNames: boolean;
+  signUpsOpen: boolean;
+}
+
 interface targetData {
   firstName: string;
   lastName: string;
@@ -89,11 +107,15 @@ export interface KillData {
 
 export function Dashboard() {
   const [ffa, setFFA] = useState(false);
+  const [signUpsOpen, setSignUpsOpen] = useState(false);
+  const [changingGame, setChangingGame] = useState(false);
   const [showRealNames, setShowRealNames] = useState(false);
   const [gameState, setGameState] = useState('PREGAME');
   const [targets, setTargets] = useState<targetData[]>([]);
   const [selectedHall, setSelectedHall] = useState('');
-  const [hallTargets, setHallTargets] = useState<targetData[]>([]);
+  const hallTargets = targets.filter(
+    (target) => target.hallId === selectedHall
+  );
   const [targetRules, setTargetRules] = useState<targetRule[]>([]);
   const [newRule, setNewRule] = useState({
     player1id: '',
@@ -101,9 +123,10 @@ export function Dashboard() {
   });
 
   const fetchTargetRules = async () => {
-    const res = await fetch('/api/admin/targetRules');
-    const data = await res.json();
-    setTargetRules(data.rules);
+    const { rules } = await dashboardData<{ rules: targetRule[] }>(
+      '/api/admin/targetRules'
+    );
+    setTargetRules(rules);
   };
 
   const handleDeleteRule = async (id: number) => {
@@ -137,7 +160,7 @@ export function Dashboard() {
       setNewRule({ player1id: '', player2id: '' });
       fetchTargetRules();
     } else {
-      toast.warning('Failed to create rule.');
+      toast.warning(await getDashboardError(res));
     }
   };
 
@@ -151,81 +174,65 @@ export function Dashboard() {
     nickname: '',
   });
 
-  const fetchGameState = async () => {
-    const res = await fetch('/api/status');
-    const data = await res.json();
+  const applyGameState = (data: GameState) => {
     setGameState(data.status);
     setFFA(data.ffa);
     setShowRealNames(data.showRealNames);
-  };
-
-  const updateGameState = async (state: string) => {
-    const actionText =
-      state === 'RUNNING'
-        ? 'start the game'
-        : state === 'POSTGAME'
-          ? 'end the game'
-          : 'reset the game';
-
-    const confirmed = window.confirm(`Are you sure you want to ${actionText}?`);
-    if (!confirmed) return;
-
-    await fetch('/api/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ state: state }),
-    });
-    setGameState(state);
+    setSignUpsOpen(data.signUpsOpen);
   };
 
   const fetchTargets = async () => {
-    const res = await fetch('/api/admin/targets');
-    const data = await res.json();
-    setTargets(Array.from(data.targets));
+    const { targets } = await dashboardData<{ targets: targetData[] }>(
+      '/api/admin/targets'
+    );
+    setTargets(targets);
+  };
+
+  const updateGameState = async (change: Record<string, string | boolean>) => {
+    setChangingGame(true);
+    try {
+      const res = await fetch('/api/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(change),
+      });
+      if (!res.ok) throw new Error(await getDashboardError(res));
+      applyGameState(await res.json());
+      await fetchTargets();
+      if (change.state === 'PREGAME') await fetchKills();
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : 'Could not update the game.'
+      );
+    } finally {
+      setChangingGame(false);
+    }
   };
 
   const handleTargetsAction = async (action: string) => {
-    await fetch('/api/admin/targets', {
+    const res = await fetch('/api/admin/targets', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action }),
     });
-    fetchTargets();
+    if (!res.ok) return toast.error(await getDashboardError(res));
+    await fetchTargets();
   };
 
   const handleGameStateAction = () => {
-    if (gameState === 'PREGAME') {
-      updateGameState('RUNNING'); // Start the game
-    } else if (gameState === 'RUNNING') {
-      updateGameState('POSTGAME'); // End the game
-    } else if (gameState === 'POSTGAME') {
-      updateGameState('PREGAME'); // Reset the game
-    }
-  };
-
-  const handleFFAAction = () => {
-    if (ffa) return;
-
-    sendFFAAction();
-    setFFA(!ffa);
-  };
-
-  const sendFFAAction = async () => {
-    await fetch('/api/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ffa: true }),
-    });
-  };
-
-  const handleToggleRealNames = async () => {
-    const newValue = !showRealNames;
-    await fetch('/api/status', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ showRealNames: newValue }),
-    });
-    setShowRealNames(newValue);
+    const state =
+      gameState === 'PREGAME'
+        ? 'RUNNING'
+        : gameState === 'RUNNING'
+          ? 'POSTGAME'
+          : 'PREGAME';
+    const prompt =
+      state === 'RUNNING'
+        ? 'Start this round with standard targets and close registration?'
+        : state === 'POSTGAME'
+          ? 'End this round and close elimination submissions?'
+          : 'Archive this round and return to pregame?';
+    if (window.confirm(prompt)) void updateGameState({ state });
   };
 
   const handleManualAccountChange = (name: string, value: string) => {
@@ -247,7 +254,6 @@ export function Dashboard() {
   const handleSaveManualAccount = async () => {
     const { firstName, lastName, email, phone, hallId, grade, nickname } =
       manualAccount;
-    console.log(manualAccount);
 
     if (
       !firstName ||
@@ -271,24 +277,23 @@ export function Dashboard() {
       if (res.ok) {
         toast.success('Account created successfully!');
         handleClearManualAccount();
+        await fetchTargets();
+        const { players } = await dashboardData<{ players: PlayerData[] }>(
+          '/api/admin/players'
+        );
+        setPlayers(players);
       } else {
-        toast.warning('Failed to create account. Please try again.');
+        toast.warning(await getDashboardError(res));
       }
-    } catch (error) {
-      console.error('Error creating manual account:', error);
+    } catch {
       toast.warning('An error occurred. Please try again.');
     }
   };
 
   const [players, setPlayers] = useState<PlayerData[]>([]);
-  const [playerSortKey, setPlayerSortKey] = useState<keyof PlayerData>('lastName');
+  const [playerSortKey, setPlayerSortKey] =
+    useState<keyof PlayerData>('lastName');
   const [playerSortDir, setPlayerSortDir] = useState<'asc' | 'desc'>('asc');
-
-  const fetchPlayers = async () => {
-    const res = await fetch('/api/admin/players');
-    const data = await res.json();
-    setPlayers(data.players);
-  };
 
   const handlePlayerSort = (key: keyof PlayerData) => {
     if (key === playerSortKey) {
@@ -321,49 +326,59 @@ export function Dashboard() {
 
   const [kills, setKills] = useState<KillData[]>([]);
 
-  // New: Fetch FFA kills from the server
-  const fetchFfaKills = async () => {
+  const fetchKills = async () => {
     const res = await fetch('/api/admin/kills');
-    const data = await res.json();
-    setKills(data.kills);
+    if (res.ok) setKills((await res.json()).kills);
   };
 
-  // Revert a kill: Confirm then reset victim's killed status and delete the kill entry
   const handleRevertKill = async (killId: number) => {
-    await fetch('/api/admin/kills/revert', {
+    const res = await fetch('/api/admin/kills/revert', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: killId }),
     });
-    fetchFfaKills();
+    if (!res.ok) return toast.error(await getDashboardError(res));
+    await fetchKills();
   };
 
   // Approve a kill
   const handleApproveKill = async (killId: number) => {
-    await fetch('/api/admin/kills/approve', {
+    const res = await fetch('/api/admin/kills/approve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: killId }),
     });
-    fetchFfaKills();
+    if (!res.ok) return toast.error(await getDashboardError(res));
+    await fetchKills();
   };
 
   useEffect(() => {
-    fetchGameState();
-    fetchTargets();
-    fetchTargetRules();
-    fetchPlayers();
+    const controller = new AbortController();
+    const { signal } = controller;
+    void Promise.all([
+      dashboardData<GameState>('/api/status', signal),
+      dashboardData<{ targets: targetData[] }>('/api/admin/targets', signal),
+      dashboardData<{ rules: targetRule[] }>('/api/admin/targetRules', signal),
+      dashboardData<{ players: PlayerData[] }>('/api/admin/players', signal),
+    ])
+      .then(([game, { targets }, { rules }, { players }]) => {
+        setGameState(game.status);
+        setFFA(game.ffa);
+        setShowRealNames(game.showRealNames);
+        setSignUpsOpen(game.signUpsOpen);
+        setTargets(targets);
+        setTargetRules(rules);
+        setPlayers(players);
+      })
+      .catch(() => {
+        if (!signal.aborted) toast.error('Could not load the dashboard.');
+      });
+    return () => controller.abort();
   }, []);
 
-  // Fetch FFA kills only when FFA mode is enabled
   useEffect(() => {
-    if (ffa) fetchFfaKills();
-  }, [ffa]);
-
-  useEffect(() => {
-    const filteredTargets = targets.filter((t) => t.hallId === selectedHall);
-    setHallTargets(filteredTargets);
-  }, [selectedHall, targets]);
+    if (gameState !== 'PREGAME') fetchKills();
+  }, [gameState, ffa]);
 
   return (
     <div>
@@ -385,14 +400,26 @@ export function Dashboard() {
             Current game state: <span className='font-bold'>{gameState}</span>
           </p>
           <div className={'flex flex-row gap-4'}>
-            <Button onClick={handleGameStateAction}>
+            <Button onClick={handleGameStateAction} disabled={changingGame}>
               {gameState === 'PREGAME' && 'Start Game'}
               {gameState === 'RUNNING' && 'End Game'}
               {gameState === 'POSTGAME' && 'Reset Game'}
             </Button>
+            {gameState === 'PREGAME' && (
+              <Button
+                variant='secondary'
+                disabled={changingGame}
+                onClick={() => updateGameState({ signUpsOpen: !signUpsOpen })}
+              >
+                {signUpsOpen ? 'Close Signups' : 'Open Signups'}
+              </Button>
+            )}
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant='secondary'>
+                <Button
+                  variant='secondary'
+                  disabled={changingGame || ffa || gameState !== 'RUNNING'}
+                >
                   {ffa ? 'FFA Enabled' : 'Enable FFA'}
                 </Button>
               </AlertDialogTrigger>
@@ -400,12 +427,16 @@ export function Dashboard() {
                 <AlertDialogHeader>
                   <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    This will enable FFA mode and cannot be undone.
+                    Active players can target any other active player for the
+                    rest of this round. The 15-minute reporting cooldown will
+                    apply.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleFFAAction}>
+                  <AlertDialogAction
+                    onClick={() => updateGameState({ ffa: true })}
+                  >
                     Continue
                   </AlertDialogAction>
                 </AlertDialogFooter>
@@ -428,7 +459,11 @@ export function Dashboard() {
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleToggleRealNames}>
+                  <AlertDialogAction
+                    onClick={() =>
+                      updateGameState({ showRealNames: !showRealNames })
+                    }
+                  >
                     Continue
                   </AlertDialogAction>
                 </AlertDialogFooter>
@@ -451,7 +486,11 @@ export function Dashboard() {
               View Targets By Hall
             </TabsTrigger>
             <TabsTrigger value='players'>Players</TabsTrigger>
-            {ffa && <TabsTrigger value='ffa'>Free For All</TabsTrigger>}
+            {gameState !== 'PREGAME' && (
+              <TabsTrigger value='kills' onClick={fetchKills}>
+                Eliminations
+              </TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value='targetRules'>
             <h2 className='mb-2 text-2xl font-semibold'>Target Rules</h2>
@@ -703,8 +742,8 @@ export function Dashboard() {
                     <SelectValue placeholder='Grade' />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value='junior'>Junior</SelectItem>
-                    <SelectItem value='senior'>Senior</SelectItem>
+                    <SelectItem value='J'>Junior</SelectItem>
+                    <SelectItem value='S'>Senior</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -717,10 +756,14 @@ export function Dashboard() {
             </div>
           </TabsContent>
 
-          {/* FFA Kills Table (only shown when FFA is enabled) */}
-          {ffa && (
-            <TabsContent value='ffa'>
-              <h2 className='mb-2 text-2xl font-semibold'>Recent Kills</h2>
+          {gameState !== 'PREGAME' && (
+            <TabsContent value='kills'>
+              <div className='mb-3 flex items-center justify-between'>
+                <h2 className='text-2xl font-semibold'>Recent Eliminations</h2>
+                <Button variant='secondary' onClick={fetchKills}>
+                  Refresh
+                </Button>
+              </div>
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -768,7 +811,8 @@ export function Dashboard() {
                                 Are you absolutely sure?
                               </AlertDialogTitle>
                               <AlertDialogDescription>
-                                This will enable FFA mode and cannot be undone.
+                                Reverting restores the eliminated player and
+                                updates the game record.
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
@@ -797,20 +841,22 @@ export function Dashboard() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {([
-                    { key: 'id', label: 'ID' },
-                    { key: 'firstName', label: 'First Name' },
-                    { key: 'lastName', label: 'Last Name' },
-                    { key: 'nickname', label: 'Nickname' },
-                    { key: 'email', label: 'Email' },
-                    { key: 'hallId', label: 'Hall' },
-                    { key: 'grade', label: 'Grade' },
-                    { key: 'phone', label: 'Phone', sortable: false },
-                    { key: 'totalKills', label: 'Kills' },
-                    { key: 'killed', label: 'Status' },
-                    { key: 'killedBy', label: 'Killed By' },
-                    { key: 'gamemaster', label: 'Admin' },
-                  ] as const).map((col) => (
+                  {(
+                    [
+                      { key: 'id', label: 'ID' },
+                      { key: 'firstName', label: 'First Name' },
+                      { key: 'lastName', label: 'Last Name' },
+                      { key: 'nickname', label: 'Nickname' },
+                      { key: 'email', label: 'Email' },
+                      { key: 'hallId', label: 'Hall' },
+                      { key: 'grade', label: 'Grade' },
+                      { key: 'phone', label: 'Phone', sortable: false },
+                      { key: 'totalKills', label: 'Kills' },
+                      { key: 'killed', label: 'Status' },
+                      { key: 'killedBy', label: 'Killed By' },
+                      { key: 'gamemaster', label: 'Admin' },
+                    ] as const
+                  ).map((col) => (
                     <TableHead
                       key={col.key}
                       onClick={() =>

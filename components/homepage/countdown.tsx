@@ -7,13 +7,12 @@ export default function Countdown() {
   const [now, setNow] = useState<number>();
 
   useEffect(() => {
-    let timer: ReturnType<typeof setInterval> | undefined;
     const tick = () => {
       const time = Date.now();
       setNow(time);
-      if (timer && !getCountdown(time)) clearInterval(timer);
+      if (!getCountdown(time)) clearInterval(timer);
     };
-    timer = setInterval(tick, 1000);
+    const timer = setInterval(tick, 1000);
     tick();
     return () => clearInterval(timer);
   }, []);

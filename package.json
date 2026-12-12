@@ -2,9 +2,6 @@
   "name": "spoons",
   "version": "2.1.1",
   "private": true,
-  "prisma": {
-    "seed": "node ./prisma/seed.ts"
-  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -17,7 +14,8 @@
     "docker:push": "docker push docker.bedson.tech/prorickey/spoons:$(node -p \"require('./package.json').version\") && docker push docker.bedson.tech/prorickey/spoons:latest",
     "docker:release": "npm run docker:build && npm run docker:push",
     "postinstall": "prisma generate",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:integration": "tsx --test tests/game.integration.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.10.1",
@@ -63,5 +61,10 @@
   },
   "engines": {
     "node": "24.x"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
   }
 }

@@ -1,38 +1,27 @@
-import prisma from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/auth';
-import { notFound } from 'next/navigation';
+import { gameTransaction, resolveElimination } from '@/lib/game';
+import { gameFailure, readGameBody, readGameId } from '@/lib/game-response';
 
-// POST: Approve a kill by setting its approved field to true.
 export async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (session && session.user.gamemaster) {
-    try {
-      const { id } = await request.json();
-      if (!id)
-        return new Response(JSON.stringify({ error: 'Kill id is required' }), {
-          status: 400,
-        });
-
-      const updatedKill = await prisma.kill.update({
-        where: { id },
-        data: { approved: true },
-      });
-
-      return new Response(
-        JSON.stringify({
-          message: 'Kill approved successfully',
-          kill: updatedKill,
-        }),
-        { status: 200 }
-      );
-    } catch (error) {
-      console.error('Error approving kill:', error);
-      return new Response(JSON.stringify({ error: 'Failed to approve kill' }), {
-        status: 500,
-      });
-    }
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user.gamemaster) return new Response(null, { status: 403 });
+    const { id } = await readGameBody(request);
+    const killId = readGameId(id);
+    await gameTransaction((db) =>
+      resolveElimination(
+        db,
+        'approve',
+        { id: killId },
+        {
+          id: session.user.id,
+          role: session.user.admin ? 'admin' : 'gamemaster',
+        }
+      )
+    );
+    return Response.json({ success: true });
+  } catch (error) {
+    return gameFailure(error);
   }
-
-  return notFound();
 }

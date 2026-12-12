@@ -1,75 +1,66 @@
 import prisma from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/auth';
-import { notFound } from 'next/navigation';
+import { gameTransaction, requirePregame } from '@/lib/game';
+import { gameFailure, readGameBody, readGameId } from '@/lib/game-response';
+import { GameError, targetRing } from '@/lib/game-rules';
 
-// GET: Fetch all target rules
 export async function GET() {
   const session = await getServerSession(authOptions);
-
-  if (session && session.user.gamemaster) {
-    const rules = await prisma.targetRules.findMany();
-    return Response.json({ rules });
-  } else return notFound();
+  if (!session?.user.gamemaster) return new Response(null, { status: 403 });
+  return Response.json({ rules: await prisma.targetRules.findMany() });
 }
 
-// POST: Create a new target rule
 export async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-
-  if (session && session.user.gamemaster) {
-    const { type, player1id, player2id } = await request.json();
-
-    if (!player1id || !player2id) {
-      return Response.json(
-        { error: 'Both player1id and player2id are required' },
-        { status: 400 }
-      );
-    }
-
-    const newRule = await prisma.targetRules
-      .create({
-        data: {
-          type,
-          player1id,
-          player2id,
-        },
-      })
-      .catch((err) => {
-        console.error('Error creating rule:', err.message);
-        return Response.json(
-          { error: 'Failed to create rule' },
-          { status: 500 }
-        );
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user.gamemaster) return new Response(null, { status: 403 });
+    const data = await readGameBody(request);
+    const rule = {
+      type: 0,
+      player1id: readGameId(data.player1id),
+      player2id: readGameId(data.player2id),
+    };
+    const saved = await gameTransaction(async (db) => {
+      await requirePregame(db);
+      const rules = await db.targetRules.findMany();
+      if (
+        rules.some(
+          ({ player1id, player2id }) =>
+            player1id === rule.player1id && player2id === rule.player2id
+        )
+      ) {
+        throw new GameError('This target rule already exists.', 409);
+      }
+      const players = await db.user.findMany({
+        where: { gamemaster: false },
+        select: { id: true },
       });
-
-    return Response.json({
-      message: 'Rule created successfully',
-      rule: newRule,
+      targetRing(
+        players.map(({ id }) => id),
+        [...rules, rule]
+      );
+      return db.targetRules.create({ data: rule });
     });
-  } else return notFound();
+    return Response.json({ rule: saved }, { status: 201 });
+  } catch (error) {
+    return gameFailure(error);
+  }
 }
 
-// DELETE: Delete a target rule by ID
 export async function DELETE(request: Request) {
-  const session = await getServerSession(authOptions);
-
-  if (session && session.user.gamemaster) {
-    const { id } = await request.json();
-
-    if (!id) {
-      return Response.json({ error: 'Rule ID is required' }, { status: 400 });
-    }
-
-    try {
-      await prisma.targetRules.delete({
-        where: { id },
-      });
-
-      return Response.json({ message: 'Rule deleted successfully' });
-    } catch (error) {
-      console.error('Error deleting rule:', error);
-      return Response.json({ error: 'Failed to delete rule' }, { status: 500 });
-    }
-  } else return notFound();
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user.gamemaster) return new Response(null, { status: 403 });
+    const id = readGameId((await readGameBody(request)).id);
+    await gameTransaction(async (db) => {
+      await requirePregame(db);
+      const deleted = await db.targetRules.deleteMany({ where: { id } });
+      if (deleted.count === 0)
+        throw new GameError('Target rule not found.', 404);
+    });
+    return Response.json({ success: true });
+  } catch (error) {
+    return gameFailure(error);
+  }
 }
