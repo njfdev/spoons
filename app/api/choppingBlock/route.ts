@@ -1,41 +1,28 @@
 import prisma from '@/lib/prisma';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/auth';
-import { notFound } from 'next/navigation';
+import { getGame } from '@/lib/game';
+import { gameFailure } from '@/lib/game-response';
 
 export async function GET() {
-  const ffa = await prisma.gameConfiguration.findUnique({
-    where: {
-      key: 'ffa',
-    },
-  });
-
-  if (ffa?.value != 'true') return notFound();
-
-  const session = await getServerSession(authOptions);
-  if (session && !session.user.killed) {
-    try {
-      let alivePlayers = await prisma.user.findMany({
-        where: {
-          killed: false,
-        },
-        select: {
-          firstName: true,
-          lastName: true,
-          id: true,
-        },
-      });
-
-      alivePlayers = alivePlayers.filter(
-        (player) => player.id != session.user.id
-      );
-
-      return Response.json(alivePlayers, { status: 200 });
-    } catch {
-      return Response.json(
-        { error: 'Failed to fetch players' },
-        { status: 500 }
-      );
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user.id || session.user.gamemaster || session.user.killed) {
+      return new Response(null, { status: 403 });
     }
-  } else return notFound();
+    const game = await getGame();
+    if (game.status !== 'RUNNING' || !game.ffa)
+      return new Response(null, { status: 404 });
+
+    const players = await prisma.user.findMany({
+      where: { killed: false, gamemaster: false, id: { not: session.user.id } },
+      select: { firstName: true, lastName: true, id: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }],
+    });
+    return Response.json(players, {
+      headers: { 'Cache-Control': 'private, no-store' },
+    });
+  } catch (error) {
+    return gameFailure(error);
+  }
 }

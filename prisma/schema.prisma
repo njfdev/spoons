@@ -14,9 +14,11 @@ datasource db {
 }
 
 model User {
-  id         Int     @id @default(autoincrement())
-  email      String  @unique // Used for authentication with google sso
-  gamemaster Boolean @default(false)
+  id            Int      @id @default(autoincrement())
+  email         String   @unique // Used for authentication with google sso
+  gamemaster    Boolean  @default(false)
+  googleSubject String?  @unique
+  createdAt     DateTime @default(now())
 
   nickname  String
   firstName String
@@ -32,8 +34,8 @@ model User {
   killed        Boolean  @default(false)
   killedBy      String? // User id
 
-  Kills      Kill[] @relation(name: "kills")
-  victimKill Kill?  @relation(name: "victim")
+  Kills       Kill[] @relation(name: "kills")
+  victimKills Kill[] @relation(name: "victim")
 }
 
 model GameConfiguration {
@@ -56,12 +58,36 @@ model Kill {
   killerId Int
 
   victim   User @relation(name: "victim", fields: [victimId], references: [id])
-  victimId Int  @unique
+  victimId Int
 
   killedAt DateTime
   lat      Float
   long     Float
 
+  season         Int       @default(2027)
+  round          Int       @default(1)
+  mode           String    @default("standard")
+  nextTargetId   Int?
+  approvedAt     DateTime?
+  contestedAt    DateTime?
+  revertedAt     DateTime?
+  resolvedById   Int?
+  resolvedByRole String?
+
   approved Boolean @default(false)
   contest  Boolean @default(false) // If the victim disagrees with the kill
+
+  @@index([season, round, victimId])
+  @@index([season, round, killerId, createdAt])
+}
+
+model GameRound {
+  season       Int
+  round        Int
+  startedAt    DateTime
+  endedAt      DateTime?
+  ffaStartedAt DateTime?
+  playerIds    Int[]
+
+  @@id([season, round])
 }

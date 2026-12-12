@@ -1,65 +1,62 @@
 import { getServerSession } from 'next-auth';
-import prisma from '@/lib/prisma';
+import { getToken } from 'next-auth/jwt';
+import type { NextRequest } from 'next/server';
 import { authOptions } from '../auth/[...nextauth]/auth';
+import { gameTransaction, getGame } from '@/lib/game';
+import { gameFailure, readGameBody } from '@/lib/game-response';
+import { GameError } from '@/lib/game-rules';
+import { playerProfile } from '@/lib/player-profile';
+import { schoolEmail } from '@/lib/school-auth';
 
-export async function POST(request: Request) {
-  const session = await getServerSession(authOptions);
-  if (!session)
-    return new Response('Unauthorized, please log in', { status: 401 });
-  const data: AccountUpdate = await request.json();
-  const safeData: AccountUpdate = {
-    nickname: data.nickname,
-    firstName: data.firstName,
-    lastName: data.lastName,
-    phone: data.phone,
-    grade: data.grade,
-    hallId: data.hallId,
-  };
+export async function POST(request: NextRequest) {
+  try {
+    const [session, token] = await Promise.all([
+      getServerSession(authOptions),
+      getToken({ req: request }),
+    ]);
+    const email = schoolEmail(session?.user.email);
+    const subject = token?.googleSubject;
+    if (
+      !email ||
+      token?.email !== email ||
+      typeof subject !== 'string' ||
+      session?.user.admin
+    ) {
+      return new Response(null, { status: 403 });
+    }
 
-  /*
-    // TODO: Log these errors somewhere with the body that was sent
-    If any of these trigger, it most likely means someone is trying
-    to investigate and potentially hack the website. We may want to
-    log these attempts and check the account that is making the requests.
-
-    I have this safeData object so that the request can't contain descriptors
-    like gamemaster or killCount, that would be bad. Although I think this code
-    can be cleaned up.
-   */
-
-  const malformedBody = new Response('Malformed Body', { status: 400 });
-  if (safeData['nickname'] == null || data.firstName.length > 20)
-    return malformedBody;
-  /*if(safeData["firstName"] == null || data.firstName.length > 100) return malformedBody
-  if(safeData["lastName"] == null || data.firstName.length > 100) return malformedBody*/
-  if (safeData['phone'] == null || data.phone.length > 20) return malformedBody;
-  if (safeData['grade'] == null || (data.grade != 'S' && data.grade != 'J'))
-    return malformedBody;
-  /*if(safeData["hallId"] == null || !halls.map(d => d.value).includes(data.hallId))
-    return malformedBody*/
-
-  if (session.user.email == null)
-    return new Response('Unauthorized, please log in', { status: 401 });
-
-  await prisma.user.upsert({
-    where: {
-      email: session.user.email,
-    },
-    create: {
-      ...safeData,
-      email: session.user.email,
-    },
-    update: safeData,
-  });
-
-  return new Response('OK', { status: 200 });
-}
-
-export interface AccountUpdate {
-  nickname: string;
-  firstName: string;
-  lastName: string;
-  phone: string;
-  grade: string;
-  hallId: string;
+    const profile = playerProfile(await readGameBody(request));
+    const registered = await gameTransaction(async (db) => {
+      const existing = await db.user.findUnique({ where: { email } });
+      if (existing) {
+        if (existing.googleSubject !== subject)
+          throw new GameError('Sign in again to update your account.', 403);
+        const game = await getGame(db);
+        if (
+          game.status === 'RUNNING' &&
+          (profile.firstName !== existing.firstName ||
+            profile.lastName !== existing.lastName)
+        ) {
+          throw new GameError(
+            'Contact the Spoonmaster to change your name during a round.',
+            409
+          );
+        }
+        await db.user.update({ where: { id: existing.id }, data: profile });
+        return false;
+      } else {
+        const game = await getGame(db);
+        if (!game.signUpsOpen || game.status !== 'PREGAME') {
+          throw new GameError('New player registration is closed.', 409);
+        }
+        await db.user.create({
+          data: { ...profile, email, googleSubject: subject },
+        });
+        return true;
+      }
+    });
+    return Response.json({ registered });
+  } catch (error) {
+    return gameFailure(error);
+  }
 }

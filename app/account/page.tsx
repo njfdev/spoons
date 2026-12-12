@@ -8,15 +8,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { SessionProvider, useSession } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
 import NavBar, { NavbarProvider } from '@/components/navbar';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { AccountUpdate } from '@/app/api/updateAccount/route';
+import type { AccountUpdate } from '@/lib/player-profile';
 import { halls } from '@/app/api/auth/[...nextauth]/halls';
 import { Input } from '@/components/ui/input';
+import { trackGameEvent } from '@/lib/analytics';
 
-function AccountPage() {
+export default function AccountPage() {
   const { data: session, status, update } = useSession();
   const router = useRouter();
 
@@ -27,81 +28,85 @@ function AccountPage() {
     }
   }, [status, router]);
 
-  const [isMissing, setIsMissing] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  if (status !== 'authenticated') return null;
+  if (session.user.admin) {
+    return (
+      <p className='p-8'>
+        Manage this account from{' '}
+        <a className='underline' href='/admin'>
+          Site Admin
+        </a>
+        .
+      </p>
+    );
+  }
+  return (
+    <AccountForm key={session.user.email} user={session.user} update={update} />
+  );
+}
 
-  const [nickname, setNickname] = useState('');
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [phone, setPhone] = useState('');
+function AccountForm({
+  user,
+  update,
+}: {
+  user: NonNullable<ReturnType<typeof useSession>['data']>['user'];
+  update: () => Promise<unknown>;
+}) {
+  const [nickname, setNickname] = useState(user.nickname ?? '');
+  const [firstName, setFirstName] = useState(user.firstName ?? '');
+  const [lastName, setLastName] = useState(user.lastName ?? '');
+  const [phone, setPhone] = useState(user.phone ?? '');
+  const [hallId, setHallId] = useState(user.hallId ?? '');
+  const [grade, setGrade] = useState(user.grade ?? '');
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const [hallId, setHallId] = useState('');
-  const [grade, setGrade] = useState('');
-
-  const [refresh, setRefresh] = useState(0);
-
-  useEffect(() => {
-    if (!loaded && session?.user['firstName'] != null) {
-      setNickname(session.user.nickname);
-      setFirstName(session.user.firstName);
-      setLastName(session.user.lastName);
-      setPhone(session.user.phone);
-      setGrade(session.user.grade);
-      setHallId(session.user.hallId);
-      setLoaded(true);
-    }
-  }, [refresh, session, loaded]);
-
-  const saveSubmit = () => {
-    setIsMissing(false);
-
-    if (
-      nickname == '' ||
-      firstName == '' ||
-      lastName == '' ||
-      phone == '' ||
-      hallId == '' ||
-      grade == ''
-    ) {
-      setIsMissing(true);
+  const saveSubmit = async () => {
+    const data: AccountUpdate = {
+      nickname,
+      firstName,
+      lastName,
+      phone,
+      hallId,
+      grade,
+    };
+    if (Object.values(data).some((value) => !value.trim())) {
+      setMessage('Please fill out all fields.');
       return;
     }
 
-    const data: AccountUpdate = {
-      nickname: nickname,
-      firstName: firstName,
-      lastName: lastName,
-      phone: phone,
-      hallId: hallId,
-      grade: grade,
-    };
-
-    update(data);
-
-    fetch('/api/updateAccount', {
-      method: 'POST',
-      body: JSON.stringify(data),
-    });
-
-    setRefresh((prev) => prev + 1);
-  };
-
-  const resetFields = () => {
-    if (session?.user['firstName'] != null) {
-      setLoaded(false);
-      console.log('Testing');
-    } else {
-      setIsMissing(false);
-      setNickname('');
-      setFirstName('');
-      setLastName('');
-      setPhone('');
-      setHallId('');
-      setGrade('');
+    setSaving(true);
+    setMessage('');
+    try {
+      const response = await fetch('/api/updateAccount', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok)
+        throw new Error(result?.error ?? 'Could not save your account.');
+      if (result?.registered) trackGameEvent('registration_completed');
+      setMessage('Account saved.');
+      await update();
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : 'Could not save your account.'
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
-  if (status !== 'authenticated') return null;
+  const resetFields = () => {
+    setNickname(user.nickname ?? '');
+    setFirstName(user.firstName ?? '');
+    setLastName(user.lastName ?? '');
+    setPhone(user.phone ?? '');
+    setHallId(user.hallId ?? '');
+    setGrade(user.grade ?? '');
+    setMessage('');
+  };
 
   return (
     <>
@@ -113,7 +118,7 @@ function AccountPage() {
           <h1 className='text-center text-4xl font-semibold'>
             Account Information
           </h1>
-          {session?.user['firstName'] == null ? (
+          {!user.id ? (
             <p className='mb-2 w-full px-4 text-center lg:px-24'>
               You are{' '}
               <span className='underline decoration-red-600 decoration-2'>
@@ -207,11 +212,11 @@ function AccountPage() {
               </div>
             </div>
           </div>
-          {isMissing && (
-            <p className='text-red-400'>Please fill out all fields!</p>
-          )}
+          {message && <p role='status'>{message}</p>}
           <div className='flex flex-row gap-x-2'>
-            <Button onClick={saveSubmit}>Save</Button>
+            <Button onClick={saveSubmit} disabled={saving}>
+              Save
+            </Button>
             <Button onClick={resetFields} variant='destructive'>
               Reset
             </Button>
@@ -219,13 +224,5 @@ function AccountPage() {
         </div>
       </div>
     </>
-  );
-}
-
-export default function Wrapper() {
-  return (
-    <SessionProvider>
-      <AccountPage />
-    </SessionProvider>
   );
 }

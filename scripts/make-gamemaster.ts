@@ -1,50 +1,35 @@
-import { PrismaClient } from '../prisma/generated/prisma/client';
-import { PrismaPg } from '@prisma/adapter-pg';
 import 'dotenv/config';
-
-const email = process.argv[2];
-
-if (!email) {
-  console.error('Usage: npx tsx scripts/make-gamemaster.ts <email>');
-  console.error('Example: npx tsx scripts/make-gamemaster.ts john.doe@ncssm.edu');
-  process.exit(1);
-}
-
-const adapter = new PrismaPg({
-  connectionString: process.env.DATABASE_URL!,
-});
-
-const prisma = new PrismaClient({ adapter });
+import prisma from '../lib/prisma';
+import { gameTransaction, requirePregame } from '../lib/game';
+import { schoolEmail } from '../lib/school-auth';
 
 async function main() {
-  const user = await prisma.user.findUnique({
-    where: { email },
+  const email = schoolEmail(process.argv[2]);
+  if (!email)
+    throw new Error('Usage: npm run make-gamemaster -- user@ncssm.edu');
+
+  await gameTransaction(async (db) => {
+    await requirePregame(db);
+    const player = await db.user.findUnique({ where: { email } });
+    if (!player)
+      throw new Error('Create the player account before granting access.');
+    if (
+      await db.targetRules.count({
+        where: { OR: [{ player1id: player.id }, { player2id: player.id }] },
+      })
+    )
+      throw new Error('Remove target rules involving this player first.');
+    await db.user.update({
+      where: { email },
+      data: { gamemaster: true, currentTarget: null },
+    });
   });
-
-  if (!user) {
-    console.error(`User with email "${email}" not found.`);
-    console.error('The user must sign in at least once before being made a gamemaster.');
-    process.exit(1);
-  }
-
-  if (user.gamemaster) {
-    console.log(`User "${email}" is already a gamemaster.`);
-    process.exit(0);
-  }
-
-  await prisma.user.update({
-    where: { email },
-    data: { gamemaster: true },
-  });
-
-  console.log(`Successfully made "${email}" a gamemaster.`);
+  console.log(`Gamemaster access granted to ${email}.`);
 }
 
 main()
-  .catch((e) => {
-    console.error('Error:', e.message);
-    process.exit(1);
+  .catch((error: Error) => {
+    console.error(error.message);
+    process.exitCode = 1;
   })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+  .finally(() => prisma.$disconnect());

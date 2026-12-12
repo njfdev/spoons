@@ -1,31 +1,29 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/app/api/auth/[...nextauth]/auth';
-import prisma from '@/lib/prisma';
-import { notFound } from 'next/navigation';
+import { gameTransaction, requirePregame } from '@/lib/game';
+import { gameFailure, readGameBody } from '@/lib/game-response';
+import { GameError } from '@/lib/game-rules';
+import { schoolEmail, isSiteAdmin } from '@/lib/school-auth';
+import { playerProfile } from '@/lib/player-profile';
 
-export async function POST(req: Request) {
-  const session = await getServerSession(authOptions);
-  if (session && session.user.gamemaster) {
-
-    const data = await req.json();
-
-    await prisma.user
-      .create({
-        data: {
-          firstName: data.firstName,
-          lastName: data.lastName,
-          phone: data.phone,
-          grade: data.grade,
-          hallId: data.hallId,
-          nickname: data.nickname,
-          email: data.email,
-        },
-      })
-      .catch((err) => {
-        console.log(err.message);
-        return Response.json({ message: err.message }, { status: 500 });
-      });
-
-    return Response.json({ message: 'Success' }, { status: 200 });
-  } else return notFound();
+export async function POST(request: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user.gamemaster) return new Response(null, { status: 403 });
+    const data = await readGameBody(request);
+    const email = schoolEmail(data.email);
+    if (!email || isSiteAdmin(email))
+      throw new GameError('Enter an eligible NCSSM email.');
+    const profile = playerProfile(data);
+    await gameTransaction(async (db) => {
+      await requirePregame(db);
+      if (await db.user.findUnique({ where: { email } })) {
+        throw new GameError('A player with this email already exists.', 409);
+      }
+      await db.user.create({ data: { ...profile, email } });
+    });
+    return Response.json({ message: 'Player created.' }, { status: 201 });
+  } catch (error) {
+    return gameFailure(error);
+  }
 }

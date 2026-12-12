@@ -1,10 +1,11 @@
-import NextAuth, { DefaultSession } from 'next-auth';
+import type { DefaultSession } from 'next-auth';
 
 declare module 'next-auth' {
   interface Session {
     user: {
       id: number;
       gamemaster: boolean;
+      admin: boolean;
       nickname: string;
       firstName: string;
       lastName: string;
@@ -18,6 +19,7 @@ declare module 'next-auth' {
       killed: boolean;
       killedBy: string | null;
       killedByName: string | null;
+      eliminationId?: number;
       contesting: boolean;
       approvedKill: boolean;
       update: () => Promise<void>;

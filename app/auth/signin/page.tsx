@@ -1,106 +1,64 @@
 'use client';
 
 import Image from 'next/image';
-import { SessionProvider, signIn, useSession } from 'next-auth/react';
-import { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import useMobileDetect from '@/utils/mobileDetect';
+import { signIn, useSession } from 'next-auth/react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useEffect } from 'react';
 
 function SignInPage() {
   const { status, data: session } = useSession();
   const router = useRouter();
+  const error = useSearchParams().get('error');
 
   useEffect(() => {
-    if (status === 'authenticated') {
-      if (session?.user['firstName'] == null) router.push('/account');
-      else router.push('/');
+    if (status === 'authenticated' && session) {
+      router.replace(
+        session.user.admin
+          ? '/admin'
+          : session.user.gamemaster
+            ? '/spoonmaster'
+            : session.user.id
+              ? '/'
+              : '/account'
+      );
     }
   }, [status, session, router]);
 
-  const [error, setError] = useState('');
-  const [mobile, setMobile] = useState(false);
-
-  const onSubmit = async () => {
-    setError('');
-    const res = await signIn('google', {
-      callbackUrl: '/auth/signin',
-    });
-    if (res?.error) {
-      if (res?.error === 'CredentialsSignin') {
-        setError('Please sign in with your NCSSM updateAccount');
-      }
-    }
-  };
-
-  const deviceType = useMobileDetect();
-
-  useEffect(() => {
-    document.body.style.height = window.innerHeight + 'px';
-
-    function isFacebookInAppBrowser() {
-      const userAgent = window.navigator.userAgent;
-      return userAgent.includes('FBAN') || userAgent.includes('FBAV');
-    }
-
-    if (
-      isFacebookInAppBrowser() &&
-      (deviceType.isAndroid() || deviceType.isIos())
-    )
-      setMobile(true);
-  }, [deviceType]);
-
-  if (mobile)
-    return (
-      <div className='my-auto flex h-full flex-row items-center justify-center'>
-        <div className='flex w-2/3 flex-col gap-y-2 rounded-2xl bg-stone-800 pb-5 lg:w-1/4'>
-          <div className='flex flex-row justify-center pt-10 pb-5'>
-            <p className='mx-auto w-5/6 text-center text-2xl'>
-              You must open this sign in page in an official browser. Google
-              blocks requests from in-app browsers for security and will not
-              allow you to login through messenger.
-            </p>
-          </div>
-        </div>
-      </div>
-    );
-
   return (
-    <div className='my-auto flex h-full flex-row items-center justify-center'>
-      <div className='flex w-2/3 flex-col gap-y-2 rounded-2xl bg-stone-800 pb-5 lg:w-1/4'>
-        <div className='flex flex-row justify-center pt-10 pb-5'>
-          <Image src='/favicon.png' alt='NCSSM Logo' width={100} height={100} />
-        </div>
-        <h1 className='w-full text-center text-4xl'>Sign In</h1>
-        <h1 className='w-full text-center text-2xl'>No Password, No Risk</h1>
-        {error === '' ? null : (
-          <h1 className='w-full text-center text-xl text-red-500'>{error}</h1>
+    <main className='flex min-h-screen items-center justify-center p-5'>
+      <div className='bg-card w-full max-w-sm rounded-2xl p-6 text-center'>
+        <Image
+          src='/favicon.png'
+          alt=''
+          width={100}
+          height={100}
+          className='mx-auto mb-4'
+        />
+        <h1 className='mb-2 text-4xl'>Sign In</h1>
+        <p>Use your NCSSM Google account.</p>
+        {error && (
+          <p role='alert' className='mt-3 text-red-400'>
+            {error === 'AccessDenied'
+              ? 'This account could not sign in. Check that registration is open and that you selected your NCSSM account.'
+              : 'Google sign-in could not be completed. Try again.'}
+          </p>
         )}
-        <div className='mx-auto flex w-5/6 flex-col justify-center pt-10'>
-          <form key='google' action={onSubmit}>
-            <button
-              type='submit'
-              className='mt-2 flex h-[5rem] w-full items-center justify-between space-x-2 rounded bg-gray-100 px-4 text-xl font-light text-stone-950 transition hover:bg-gray-300 focus:ring-2 focus:ring-zinc-900 focus:ring-offset-2 focus:outline-none'
-            >
-              <Image
-                src='https://authjs.dev/img/providers/google.svg'
-                alt='Google Logo'
-                width={45}
-                height={45}
-              />
-              <p>Sign in with Google</p>
-              <div></div>
-            </button>
-          </form>
-        </div>
+        <button
+          type='button'
+          className='mt-6 w-full rounded bg-gray-100 px-4 py-3 text-lg text-stone-950 hover:bg-gray-300'
+          onClick={() => signIn('google', { callbackUrl: '/auth/signin' })}
+        >
+          Sign in with Google
+        </button>
       </div>
-    </div>
+    </main>
   );
 }
 
-export default function SignInWrapper() {
+export default function SignIn() {
   return (
-    <SessionProvider>
+    <Suspense>
       <SignInPage />
-    </SessionProvider>
+    </Suspense>
   );
 }

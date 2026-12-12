@@ -1,6 +1,12 @@
+'use client';
+
 import { signIn } from 'next-auth/react';
 
-export default function SpoonsGameFooter() {
+export default function SpoonsGameFooter({
+  landingOnly,
+}: {
+  landingOnly: boolean;
+}) {
   return (
     <div className='mx-auto w-[90%] pb-10'>
       <div className='my-5 h-[2px] rounded-md bg-gray-400'></div>
@@ -61,8 +67,8 @@ export default function SpoonsGameFooter() {
                 it doesn’t have to be the one with your target’s name on it.
               </li>
               <li>
-                DM the spoonsmaster (Rex Chen) if you have broken your spoon and
-                want a new one.
+                Contact the Spoonmaster if you have broken your spoon and want a
+                new one.
               </li>
               <li>
                 You must be supporting the spoon with your palm when you are
@@ -90,23 +96,23 @@ export default function SpoonsGameFooter() {
                   Trevor Bedson
                 </span>
               </button>{' '}
-              for leading development, hosting, and maintaining this years game
-              website. Thanks to{' '}
+              for leading development, hosting, and maintenance of the original
+              game website. Thanks to{' '}
               <button onClick={() => window.open('https://evankim.me/')}>
                 <span className='underline decoration-orange-500 decoration-2'>
                   Evan Kim
                 </span>
               </button>{' '}
-              for helping with the development of
-              the 2026 game website. The last person alive will be crowned 2026
-              spoons champion and the last junior alive will be next years
-              Spoonsmaster.
+              for helping develop the 2026 game website.
             </p>
-            <button className='z-10 w-full pt-5' onClick={() => signIn()}>
-              <div className='flex h-16 w-1/3 flex-col justify-center rounded-lg border-2 border-gray-400 hover:bg-gray-400'>
-                <p className='text-2xl font-semibold'>Sign Up Now</p>
-              </div>
-            </button>
+            {!landingOnly && (
+              <button
+                className='mt-5 rounded-lg border-2 border-gray-400 px-5 py-3 text-xl font-semibold hover:bg-gray-400'
+                onClick={() => signIn()}
+              >
+                Sign Up Now
+              </button>
+            )}
           </div>
         </div>
       </div>
